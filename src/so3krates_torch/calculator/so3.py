@@ -49,11 +49,13 @@ def _build_so3lr_from_settings_and_state_dict(
     state_dict_path: Union[str, Path],
     device: str = "cpu",
     error_label: Optional[str] = None,
+    state_dict: Optional[dict] = None,
     **architecture_overrides,
 ) -> torch.nn.Module:
     """Construct a ``SO3LR`` model from a ``*_settings.yaml``
     ``ARCHITECTURE`` block and a matching ``state_dict`` ``.pt`` file,
-    then load the weights into it.
+    then load the weights into it. ``state_dict``: the weights file's
+    content, if the caller has read it already.
 
     This is the shared read-YAML/``SO3LR(**settings)``/
     ``load_state_dict`` path used both by ``load_pretrained_so3lr``
@@ -79,9 +81,10 @@ def _build_so3lr_from_settings_and_state_dict(
     settings.pop("device", None)
     settings.update(architecture_overrides)
 
-    state_dict = torch.load(
-        state_dict_path, map_location=device, weights_only=False
-    )
+    if state_dict is None:  # not read by the caller yet
+        state_dict = torch.load(
+            state_dict_path, map_location=device, weights_only=False
+        )
     if isinstance(state_dict, dict) and "model" in state_dict:
         state_dict = state_dict["model"]  # training checkpoint file
     label = error_label if error_label is not None else str(state_dict_path)
@@ -117,6 +120,10 @@ def _build_so3lr_from_settings_and_state_dict(
 
 
 STATE_DICT_SUFFIXES = (".pt", ".pth")
+
+# Larger stored long-range cutoffs (tauri: 1000 A, "all pairs" for a
+# molecule) are used with a warning when no r_max_lr is given.
+MAX_PLAIN_R_MAX_LR = 100.0
 
 
 def model_settings(model: torch.nn.Module) -> dict:
@@ -224,6 +231,7 @@ def load_so3lr_model(
                 settings_path_for_checkpoint(path),  # raises if missing
                 path,
                 device=device,
+                state_dict=loaded,
                 **architecture_overrides,
             )
         if architecture_overrides:
@@ -464,6 +472,14 @@ class TorchkratesCalculator(Calculator):
                     "pass r_max_lr."
                 )
             r_max_lr = next(iter(lr_cutoffs), None)
+            if r_max_lr is not None and r_max_lr > MAX_PLAIN_R_MAX_LR:
+                warnings.warn(
+                    f"Using the model's own long-range cutoff r_max_lr="
+                    f"{r_max_lr} A (meant for isolated molecules); for "
+                    "periodic systems this is very slow. Pass r_max_lr "
+                    "(e.g. 12.0, as SO3LRCalculator).",
+                    stacklevel=2,
+                )
         self.r_max_lr = r_max_lr
         for model in self.models:
             if r_max_lr is not None and getattr(model, "use_lr", False):

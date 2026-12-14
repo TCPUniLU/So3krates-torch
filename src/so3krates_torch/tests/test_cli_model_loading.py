@@ -207,3 +207,105 @@ class TestEnsembleFromFolderModelLoading:
         )
         assert list(ensemble.keys()) == ["my_so3lr"]
         assert isinstance(ensemble["my_so3lr"], torch.nn.Module)
+
+
+class TestMixedTheoryLevelEnsembles:
+    """An ensemble of a multi-theory-level and a single-level model: the
+    theory level applies only to the multi-level model."""
+
+    def _write_mixed(self, so3lr_model_config, folder):
+        folder.mkdir()
+        torch.save(
+            SO3LR(**so3lr_model_config, num_theory_levels=8),
+            folder / "multi_level.model",
+        )
+        torch.save(SO3LR(**so3lr_model_config), folder / "single.model")
+        return folder
+
+    @pytest.mark.parametrize("theory_level", [None, 2])
+    def test_eval_mixed_ensemble(
+        self, so3lr_model_config, example_xyz_with_data, tmp_path, theory_level
+    ):
+        folder = self._write_mixed(so3lr_model_config, tmp_path / "models")
+        result, is_ensemble = run_evaluation(
+            model_path=str(folder),
+            data_path=example_xyz_with_data,
+            device="cpu",
+            dtype="float64",
+            multispecies=True,
+            theory_level=theory_level,
+        )
+        assert is_ensemble is True
+        assert "energies" in result
+
+    def test_selection_keeps_single_level_models(self, so3lr_model_config):
+        from so3krates_torch.tools.eval import (
+            num_theory_levels,
+            select_ensemble_theory_level,
+        )
+
+        multi = SO3LR(**so3lr_model_config, num_theory_levels=8)
+        single = SO3LR(**so3lr_model_config)
+        selected = select_ensemble_theory_level([multi, single], 5)
+        assert [num_theory_levels(m) for m in selected] == [1, 1]
+        assert selected[1] is single
+
+    def test_level_for_single_level_models_only_raises(
+        self, so3lr_model_config
+    ):
+        from so3krates_torch.tools.eval import select_ensemble_theory_level
+
+        with pytest.raises(ValueError, match="single theory level"):
+            select_ensemble_theory_level([SO3LR(**so3lr_model_config)], 5)
+
+
+class TestFolderOfStateDictsAndPickles:
+    """Folders of pickled ``.pt`` models (as 0.4.0 loaded them) and of
+    ``.pth`` + settings pairs; a training model_dir is one model."""
+
+    def test_folder_of_pickled_pt_models(self, so3lr_model_config, tmp_path):
+        for i in range(2):
+            torch.save(SO3LR(**so3lr_model_config), tmp_path / f"m{i}.pt")
+        ensemble = ensemble_from_folder(
+            path_to_models=str(tmp_path), device="cpu", dtype=torch.float64
+        )
+        assert sorted(ensemble) == ["m0", "m1"]
+
+    def test_folder_of_state_dicts_with_settings(
+        self, so3lr_model_config, tmp_path
+    ):
+        for stem in ("a", "b"):
+            _write_pt_checkpoint(tmp_path, so3lr_model_config, stem=stem)
+        ensemble = ensemble_from_folder(
+            path_to_models=str(tmp_path), device="cpu", dtype=torch.float64
+        )
+        assert sorted(ensemble) == ["a", "b"]
+
+    def test_training_model_dir_is_one_model(
+        self, so3lr_model_config, tmp_path
+    ):
+        """<name>.model next to <name>.pth + <name>_settings.yaml."""
+        model, _, _ = _write_pt_checkpoint(
+            tmp_path, so3lr_model_config, stem="run"
+        )
+        torch.save(model, tmp_path / "run.model")
+        ensemble = ensemble_from_folder(
+            path_to_models=str(tmp_path), device="cpu", dtype=torch.float64
+        )
+        assert list(ensemble) == ["run"]
+
+    def test_eval_folder_of_pickled_pt_models(
+        self, so3lr_model_config, example_xyz_with_data, tmp_path
+    ):
+        folder = tmp_path / "models"
+        folder.mkdir()
+        for i in range(2):
+            torch.save(SO3LR(**so3lr_model_config), folder / f"m{i}.pt")
+        result, is_ensemble = run_evaluation(
+            model_path=str(folder),
+            data_path=example_xyz_with_data,
+            device="cpu",
+            dtype="float64",
+            multispecies=True,
+        )
+        assert is_ensemble is True

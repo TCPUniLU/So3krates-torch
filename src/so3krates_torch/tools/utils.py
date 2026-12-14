@@ -689,32 +689,31 @@ def save_results_xyz(input_data, results, filename, prefix: str = "SO3"):
 
 def ensemble_from_folder(path_to_models: str, device: str, dtype: str) -> dict:
     """
-    Load an ensemble of models from a folder.
+    Load a model, or an ensemble of models from a folder.
 
-    ``path_to_models`` also accepts, additively to the folder-of-models
-    behavior below:
-      - one of the 4 bundled pretrained keywords (``"v1"``, ``"v2-s"``,
-        ``"v2-m"``, ``"v2-l"``) -- loaded via ``load_pretrained_so3lr``.
-      - a path ending in ``.pt`` -- a raw ``state_dict`` checkpoint with
-        a sibling ``<stem>_settings.yaml`` (same convention as the
-        bundled checkpoints), constructed+loaded via the same shared
-        helper as ``load_pretrained_so3lr``.
+    ``path_to_models`` is one of:
+      - a bundled pretrained name (``"v1"``, ``"tauri-s-2606"``, ...),
+        loaded via ``load_pretrained_so3lr``;
+      - a model file, loaded via ``load_so3lr_model``: a pickled model
+        (``.model``, or ``.pt``/``.pth``) or a ``<stem>.pt``/``.pth``
+        state dict with its ``<stem>_settings.yaml``;
+      - a folder of such files (an ensemble). A ``<stem>.model`` next to
+        ``<stem>.pth`` (as ``torchkrates-train`` writes them to
+        ``model_dir``) is one model.
 
     Args:
-        path_to_models (str): Path to the folder containing the models
-            (or one of the special forms above).
+        path_to_models (str): Bundled name, model file or folder.
         device (str): Device to load the models on.
         dtype (str): Data type to load the models as.
 
     Returns:
-        dict: Dictionary of models.
+        dict: Models by file stem (or bundled name).
     """
     # Local import: calculator.so3 imports this module (tools.utils) at
     # module level, so importing it back at module level here would be
     # circular. A function-local import breaks the cycle.
     from so3krates_torch.calculator.so3 import (
         _PRETRAINED_SO3LR_MODELS,
-        is_state_dict_checkpoint,
         load_pretrained_so3lr,
         load_so3lr_model,
     )
@@ -723,25 +722,31 @@ def ensemble_from_folder(path_to_models: str, device: str, dtype: str) -> dict:
         model = load_pretrained_so3lr(path_to_models, device=device).to(dtype)
         return {path_to_models: model}
 
-    if is_state_dict_checkpoint(path_to_models):
-        # <stem>.pt/.pth + <stem>_settings.yaml, single- or multi-head
-        model = load_so3lr_model(path_to_models, device=device).to(dtype)
-        return {Path(path_to_models).stem: model}
-
     path = Path(path_to_models)
     if not path.exists():
         raise FileNotFoundError(f"No model or folder at {path_to_models}")
-    # A single pickled model, or every pickled *.model in a folder (a
-    # training model_dir also holds the <name>.pth state dict).
-    paths = [path] if path.is_file() else sorted(path.glob("*.model"))
+    if path.is_file():
+        paths = [path]
+    else:
+        # Every model in the folder: pickled *.model, and *.pt/*.pth
+        # (pickled, or state dict + settings). A training model_dir holds
+        # <name>.model and <name>.pth of the same model: load it once.
+        pickled = sorted(path.glob("*.model"))
+        stems = {p.stem for p in pickled}
+        paths = pickled + sorted(
+            p
+            for suffix in ("*.pt", "*.pth")
+            for p in path.glob(suffix)
+            if p.stem not in stems
+        )
     if not paths:
-        raise FileNotFoundError(f"No *.model files in {path_to_models}")
+        raise FileNotFoundError(
+            f"No *.model, *.pt or *.pth files in {path_to_models}"
+        )
 
     ensemble = {}
     for model_path in paths:
-        model = torch.load(
-            model_path, map_location=device, weights_only=False
-        ).to(dtype)
+        model = load_so3lr_model(str(model_path), device=device).to(dtype)
         ensemble[model_path.stem] = model
     return ensemble
 

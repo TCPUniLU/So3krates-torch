@@ -3,7 +3,7 @@ from so3krates_torch.tools.eval import (
     BUNDLED_LR_DAMPING,
     BUNDLED_R_MAX_LR,
     cli_theory_level,
-    select_inference_theory_level,
+    select_ensemble_theory_level,
     test_ensemble,
 )
 from so3krates_torch.tools.utils import ensemble_from_folder
@@ -174,10 +174,14 @@ def main():
     theory_level = cli_theory_level(
         list(ensemble.values()), args.theory_level, data
     )
-    ensemble = {
-        tag: select_inference_theory_level(model, theory_level)
-        for tag, model in ensemble.items()
-    }
+    ensemble = dict(
+        zip(
+            ensemble,
+            select_ensemble_theory_level(
+                list(ensemble.values()), theory_level
+            ),
+        )
+    )
     if args.models in _PRETRAINED_SO3LR_MODELS:
         # As SO3LRCalculator for the bundled models.
         if args.r_max_lr is None:

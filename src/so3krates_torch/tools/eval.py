@@ -49,6 +49,24 @@ def select_inference_theory_level(
     return select_theory_level(model, theory_level)
 
 
+def select_ensemble_theory_level(
+    models: list, theory_level: Optional[int]
+) -> list:
+    """``select_inference_theory_level`` for an ensemble: the level applies
+    to its multi-theory-level models; single-level models are kept as
+    they are. Raises if the level is given and no model has levels."""
+    if theory_level is None or all(num_theory_levels(m) == 1 for m in models):
+        return [select_inference_theory_level(m, theory_level) for m in models]
+    return [
+        (
+            select_inference_theory_level(m, theory_level)
+            if num_theory_levels(m) > 1
+            else m
+        )
+        for m in models
+    ]
+
+
 def cli_theory_level(
     models, theory_level: Optional[int], atoms_list=None
 ) -> Optional[int]:
