@@ -24,7 +24,10 @@ from so3krates_torch.blocks.pme_mesh import (  # noqa: E402
     make_pme_calculator,
 )
 
-TESTED_TORCHPME_VERSION = "0.5.0"
+# 0.6.0 re-verified 2026-12-14: _compute_kspace and pme.py unchanged from
+# 0.5.0; energies, forces and stress of a PME electrostatics + PME
+# dispersion model are bit-identical between the two versions.
+TESTED_TORCHPME_VERSION = "0.6.0"
 
 CUBIC = np.diag([7.849, 7.849, 7.849])
 ORTHO = np.diag([6.1, 7.3, 9.7])
