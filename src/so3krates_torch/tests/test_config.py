@@ -214,7 +214,6 @@ def test_eval_args_round_trip():
         "total_spin_key": "total_spin",
         "hirshfeld_key": "REF_hirsh_ratios",
         "head_key": "head",
-        "head": "head",
         "dtype": "float32",
         "return_att": False,
     }

@@ -10,16 +10,19 @@ Implementation of the So3krates + SO3LR model in pytorch.
 2. `pip install so3krates-torch`
 3. (Optional) PME electrostatics/dispersion support: `pip install "so3krates-torch[pme]"` (installs `torch-pme>=0.6`)
 4. (Optional) GPU-native MD with NVAlchemi: `pip install "so3krates-torch[nvalchemi]"` (Python ≥ 3.11)
+5. (Optional) JAX↔PyTorch weight conversion: `pip install "so3krates-torch[jax]"` (installs `jax`, `flax`, `ml-collections`; `so3lr_dev` is installed separately, see [below](#torchkrates-jax2torch--torchkrates-torch2jax--weight-conversion))
+
+Requires Python ≥ 3.10. Further extras: `[vis]` (matplotlib, pandas: plotting training curves), `[slurm]` (python-hostlist, multi-node training on SLURM), `[dev]` (pre-commit, pytest).
 
 **From source (development):**
 
 1. activate your environment
 2. clone this repository
 3. move to the clone repository
-4. `pip install -r requirements.txt`
-5. `pip install .`
-6. (Optional) PME electrostatics/dispersion support: `pip install ".[pme]"` (installs `torch-pme>=0.6`)
-7. (Optional) GPU-native MD with NVAlchemi: `pip install ".[nvalchemi]"` (Python ≥ 3.11)
+4. `pip install -r requirements.txt` (includes `torch-pme>=0.6` for PME)
+5. `pip install .` (or `pip install -e ".[dev]"` for development)
+6. (Optional) GPU-native MD with NVAlchemi: `pip install ".[nvalchemi]"` (Python ≥ 3.11)
+7. (Optional) JAX↔PyTorch weight conversion: `pip install ".[jax]"`
 
 Upgrading from 0.2.x? See the breaking changes in [CHANGELOG.md](CHANGELOG.md).
 
@@ -28,7 +31,7 @@ Upgrading from 0.2.x? See the breaking changes in [CHANGELOG.md](CHANGELOG.md).
 2. GPU-native batched MD (NVT/NPT) with NVAlchemi: `torchkrates-md-nvalchemi` (see [below](#torchkrates-md-nvalchemi--gpu-native-md-with-nvalchemi))
 3. Inference over ase readable datasets: `torchkrates-eval`
 4. Error metrics over ase readable datasets: `torchkrates-metric`
-5. Transforming pyTorch and JAX parameter formates: `torchkrates-jax2torch` or `torchkrates-torch2jax`, with a built-in JAX↔PyTorch parity check (for these you need to install jax, flax, and the `so3lr_dev` package (this repo's JAX v2 reference implementation))
+5. Transforming pyTorch and JAX parameter formates: `torchkrates-jax2torch` or `torchkrates-torch2jax`, with a built-in JAX↔PyTorch parity check (needs the `[jax]` extra and the `so3lr_dev` package, this repo's JAX v2 reference implementation)
 6. Training: `torchkrates-train --config config.yaml` (see example), including:
    - multi-theory-level (multi-fidelity) training (`num_theory_levels`)
    - multi-head fine-tuning with data replay (`convert_to_multihead`, `replay_*`)
@@ -45,7 +48,7 @@ Upgrading from 0.2.x? See the breaking changes in [CHANGELOG.md](CHANGELOG.md).
 
 
 > [!IMPORTANT]
-> Number 4 means that you can transform the weights from this pytorch version into the JAX version and vice versa. Inference and training is much faster (*at least 1 order of magnitude at the moment*) in the JAX version. This implementation is mostly for prototyping and compatability with other packages.
+> Number 5 means that you can transform the weights from this pytorch version into the JAX version and vice versa. Inference and training is much faster (*at least 1 order of magnitude at the moment*) in the JAX version. This implementation is mostly for prototyping and compatability with other packages.
 
 ---
 
@@ -95,7 +98,7 @@ print(atoms.get_potential_energy())
 print(atoms.get_forces())
 ```
 
-`model` is a required keyword selecting which bundled checkpoint to load. The remaining constructor keywords cover general calculator settings (`r_max_lr` (default `12.0`, long-range cutoff for electrostatics/dispersion), `dispersion_energy_cutoff_lr_damping` (default `2.0`, damping cutoff for the TS dispersion damping function), `compute_stress`, `device`, `energy_units_to_eV`, `length_units_to_A`, `default_dtype`, `charges_key`, `key_specification`, `theory_level` (required for the tauri models (`tauri-*`, and the `v2-*` aliases), which have 16 theory-level heads; `so3lr_dev` uses 5. The single-head `v1` model needs none)) plus PME electrostatics/dispersion (`use_pme`, `pme_smearing`, `pme_mesh_spacing`, `use_pme_dispersion`, `pme_dispersion_smearing`, `pme_dispersion_mesh_spacing` — all `None`/off by default; see [PME Electrostatics](#pme-electrostatics-particle-mesh-ewald) below for what each one does). For example, to enable PME on a periodic system:
+`model` is a required keyword selecting which bundled checkpoint to load. The remaining constructor keywords cover general calculator settings (`r_max_lr` (default `12.0`, long-range cutoff for electrostatics/dispersion), `dispersion_energy_cutoff_lr_damping` (default `2.0`, damping cutoff for the TS dispersion damping function), `compute_stress`, `device`, `energy_units_to_eV`, `length_units_to_A`, `default_dtype`, `charges_key`, `key_specification`, `theory_level` (required for the tauri models (`tauri-*`, and the `v2-*` aliases), which have 16 theory-level heads; `so3lr_dev` uses 5. The single-head `v1` model needs none)) plus PME electrostatics/dispersion (`use_pme`, `pme_smearing`, `pme_mesh_spacing`, `use_pme_dispersion`, `pme_dispersion_smearing`, `pme_dispersion_mesh_spacing`, `pme_mesh_rule` (`"jax"`, the default, or `"torchpme"`) — all `None`/off by default; see [PME Electrostatics](#pme-electrostatics-particle-mesh-ewald) below for what each one does). For example, to enable PME on a periodic system:
 
 ```python
 from ase.build import bulk
@@ -136,6 +139,34 @@ Any extra keyword arguments are merged into the checkpoint's saved `ARCHITECTURE
 python examples/finetuning/finetune_pretrained_so3lr.py --model v1
 python examples/finetuning/finetune_pretrained_so3lr.py --model tauri-s-2606 --use_pme
 ```
+
+### Your own models — `TorchkratesCalculator` / `MultiHeadSO3LRCalculator`
+
+`SO3LRCalculator` only takes the bundled keywords. A model you trained (or converted) is loaded from its file — the pickled `<name>.model`, or `<name>.pth` with its `<name>_settings.yaml`:
+
+```python
+from ase.build import molecule
+from so3krates_torch.calculator.so3 import (
+    MultiHeadSO3LRCalculator,
+    TorchkratesCalculator,
+)
+
+atoms = molecule("H2O")
+atoms.calc = TorchkratesCalculator(
+    model_paths="model/my_model.pth",  # a glob ("model/*.model") gives a committee
+    r_max_lr=12.0,                     # default: the model's own cutoff
+    dispersion_energy_cutoff_lr_damping=2.0,
+    device="cpu",
+)
+print(atoms.get_potential_energy())
+
+# A multi-head model: mean over heads, plus the spread over heads
+atoms.calc = MultiHeadSO3LRCalculator(
+    model_path="model/my_multihead_model.pth", r_max_lr=12.0, device="cpu"
+)
+```
+
+Without `r_max_lr` the model's stored long-range cutoff is used, with a warning if it is above 100 Å (models derived from tauri can store 1000 Å, meant for isolated molecules).
 
 To warm-start plain (non-LoRA) training from one of these checkpoints instead of fine-tuning, see the `pretrained_weights` option under [Pre-trained Models](#pre-trained-models) below, and its documented example in [`examples/training/train_settings_example.yaml`](examples/training/train_settings_example.yaml).
 
@@ -194,6 +225,7 @@ torchkrates-preprocess --input raw.h5 --output preprocessed.h5 --mode preprocess
 | `--description` | Optional dataset description stored in the HDF5 metadata |
 | `--dtype` | Data type: `float32` or `float64` (default: `float64`) |
 | `--validate` | Validate the output file after creation |
+| `--batch-size` | Structures per write batch in `raw` mode (default: `100000`); lower it to reduce peak RAM on large XYZ files |
 
 ---
 
@@ -337,14 +369,14 @@ torchkrates-eval --model_path my_checkpoint.pt \
 
 `--multispecies` is needed whenever the dataset's structures don't all share the same number of atoms (as above) — see the flag table below.
 
-Models with several theory levels (the tauri models and the `v2-*` aliases) need an integer `theory_level` in each structure's `atoms.info` (so3lr_dev's default level is `5`). `torchkrates-eval` and `torchkrates-metric` have no flag to set it for the whole dataset yet.
+Models with several theory levels (the tauri models and the `v2-*` aliases) use one theory level per structure: `--theory_level` sets it for the whole dataset; without it, each structure's `atoms.info["theory_level"]` is used if every structure has one, otherwise level `5` (so3lr_dev's default). In an ensemble that mixes multi-level and single-level models, the level applies to the multi-level models only.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--model_path` | *required* | Path to a single `.model` file, a directory of `.model` files (use with `--ensemble_size N` for ensemble inference), a bundled pretrained keyword (`v1`, `tauri-*`, `v2-*`), or a `.pt`/`.pth` state dict with a sibling `<stem>_settings.yaml` (single- or multi-head, e.g. training's `<name>.pth`) |
+| `--model_path` | *required* | A bundled pretrained keyword (`v1`, `tauri-*`, `v2-*`); a model file: pickled (`.model`, `.pt`/`.pth`) or a `.pt`/`.pth` state dict with a sibling `<stem>_settings.yaml` (single- or multi-head, e.g. training's `<name>.pth`); or a directory of model files, evaluated as an ensemble (a `<name>.model` next to `<name>.pth`, as training writes them, counts once) |
 | `--data_path` | *required* | ASE-readable dataset (xyz, extxyz, HDF5) |
 | `--output_file` | `results.h5` | Output HDF5 file |
-| `--ensemble_size` | `1` | Number of models to load from a directory |
+| `--ensemble_size` | `1` | Deprecated, ignored: every model in a `--model_path` directory is used |
 | `--device` | `cuda` | `cuda` or `cpu` |
 | `--batch_size` | `5` | Structures per batch |
 | `--dtype` | `float32` | `float32` or `float64` |
@@ -352,6 +384,7 @@ Models with several theory levels (the tauri models and the `v2-*` aliases) need
 | `--multispecies` | `False` | Required when the dataset's structures don't all share the same atom count (allows batches/results to be ragged instead of stacked into one array) |
 | `--theory_level` | see description | Theory level of a multi-theory-level model (e.g. the tauri models, 16 levels). Default: each structure's `atoms.info["theory_level"]` if every structure has one, otherwise `5` (so3lr_dev's level, logged) |
 | `--r_max_lr` | see description | Long-range cutoff [Å]. Default: the model's own; `12.0` (and damping `2.0`) for the bundled models, as in `SO3LRCalculator` |
+| `--dispersion_energy_cutoff_lr_damping` | see description | Damping width [Å] of the dispersion cutoff. Default: the model's own; `2.0` for the bundled models |
 | `--compute_dipole` | `False` | Compute dipole predictions |
 | `--compute_stress` | `False` | Compute stress predictions |
 | `--compute_hirshfeld` | `False` | Compute Hirshfeld ratio predictions |
@@ -424,10 +457,13 @@ torchkrates-md-nvalchemi \
 | `--pressure` | `1.0` | Pressure [bar], NPT only |
 | `--dt` | `0.5` | Time step [fs] |
 | `--steps` | `10000` | Number of MD steps |
+| `--device` | `cuda` if available, else `cpu` | `cuda` or `cpu` |
+| `--dtype` | `float64` | `float32` or `float64` |
 | `--skin` | `0.5` | Verlet skin [Å] for the GPU-native neighbor list |
 | `--electrostatics` | `model` | `model`, `nvalchemi`, or `none` (see below) |
 | `--pressure-coupling` | `isotropic` | `isotropic`, `anisotropic`, or `triclinic` (NPT only) |
 | `--r-max-lr` (alias `--r_max_lr`) | `12.0` | Long-range cutoff [Å] for models with long-range terms (SO3LR's inference default, as in `SO3LRCalculator`). It replaces the stored value (none for `v1`, 1000 for the tauri models); a warning is printed when it replaces a finite trained cutoff, so pass the trained value to keep it |
+| `--electrostatic-energy-scale`, `--dispersion-energy-scale` | model's own | Override the electrostatic / dispersion energy scale factor stored in the model (e.g. `4.0`, `1.2`) |
 | `--dispersion-energy-cutoff-lr-damping` | model's own, else `2.0` | Dispersion damping width [Å]; the model's stored value wins, `2.0` only fills in a missing one (`v1`) |
 | `--theory-level` | `5` | Theory-level head of multi-head models (the tauri models have 16; `5` is so3lr_dev's default and is announced at start-up). Ignored by single-head models |
 | `--model-pme` | off | Use the model's own PME electrostatics (`use_pme`, torch-pme; bundled keywords and `.pt` checkpoints only, periodic cells only; see below) |
@@ -517,7 +553,7 @@ Compute error metrics over an ASE-readable dataset. Prints a table with MAE and 
 torchkrates-metric --models my_model.model --data test_set.xyz
 ```
 
-`--models` accepts the same two additional forms as `torchkrates-eval`'s `--model_path` above (a pretrained keyword, or a `.pt`/`.pth` + sibling `<stem>_settings.yaml`, single- or multi-head), on top of the original `.model`-file/directory form:
+`--models` accepts the same forms as `torchkrates-eval`'s `--model_path` above (a pretrained keyword, a model file, or a directory of model files as an ensemble):
 
 ```bash
 torchkrates-metric --models v1 --data test_set.xyz \
@@ -535,7 +571,7 @@ Note there is no `--multispecies` flag here (unlike `torchkrates-eval`); use `--
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--models` | *required* | Path to a `.model` file or a directory of `.model` files (e.g. a training `model_dir`), a bundled pretrained keyword (`v1`, `tauri-*`, `v2-*`), or a `.pt`/`.pth` state dict with a sibling `<stem>_settings.yaml` (single- or multi-head, e.g. training's `<name>.pth`) |
+| `--models` | *required* | As `torchkrates-eval --model_path`: a bundled pretrained keyword (`v1`, `tauri-*`, `v2-*`), a model file (pickled `.model`/`.pt`/`.pth`, or a `.pt`/`.pth` state dict with a sibling `<stem>_settings.yaml`), or a directory of model files (e.g. a training `model_dir`) |
 | `--data` | *required* | Dataset path (must contain reference values) |
 | `--output_args` | `energy forces` | Properties to evaluate. Can include `stress`, `virials`, `dipole`, `hirshfeld_ratios`, `c6_ratios`. |
 | `--batch_size` | `16` | Structures per batch |
@@ -543,6 +579,7 @@ Note there is no `--multispecies` flag here (unlike `torchkrates-eval`); use `--
 | `--save` | `./` | Directory for output files |
 | `--results_file` | `ensemble_test_results.npz` | `.npz` file with raw error arrays |
 | `--r_max_lr` | see description | Long-range cutoff [Å]. Default: the model's own; `12.0` (and damping `2.0`) for the bundled models, as in `SO3LRCalculator` |
+| `--dispersion_energy_cutoff_lr_damping` | see description | Damping width [Å] of the dispersion cutoff. Default: the model's own; `2.0` for the bundled models |
 | `--theory_level` | see description | Theory level of a multi-theory-level model (e.g. the tauri models, 16 levels). Default: each structure's `atoms.info["theory_level"]` if every structure has one, otherwise `5` (so3lr_dev's level, logged) |
 | `--multihead_model` | `False` | Enable multi-head model support |
 | `--multihead_return_mean` | `False` | Return mean prediction across heads |
@@ -630,7 +667,7 @@ PME tuning results (median over structures):
 
 ### `torchkrates-jax2torch` / `torchkrates-torch2jax` — Weight Conversion
 
-Convert model weights between the PyTorch and JAX implementations. The `--check_parity` default-on path (see below) and the general JAX-model-building path used for conversion require `jax`, `flax`, and the `so3lr_dev` package (this repo's JAX v2 reference implementation) to be installed — they no longer need `mlff`.
+Convert model weights between the PyTorch and JAX implementations. The `--check_parity` default-on path (see below) and the general JAX-model-building path used for conversion require the `[jax]` extra (`jax`, `flax`, `ml-collections`; `pip install "so3krates-torch[jax]"`) and the `so3lr_dev` package (this repo's JAX v2 reference implementation) — they no longer need `mlff`.
 
 **JAX to PyTorch:**
 
@@ -641,7 +678,7 @@ torchkrates-jax2torch \
     --save_model_path so3lr_torch.model
 ```
 
-This writes a loadable torch `SO3LR` model (via `torch.save`) to `--save_model_path`.
+This writes a loadable torch `SO3LR` model (via `torch.save`) to `--save_model_path`. To get the portable state-dict form instead (or as well), pass `--save_state_dict_path my_model.pt --save_settings_path my_model_settings.yaml`; every tool loads that pair (see *Model files* under [General Settings](#general-settings-general)).
 
 Instead of `--path_to_params`/`--path_to_hyperparams`, you can point at one of the bundled `so3lr_dev` checkpoints (`so3lr-tauri-{s,m,l}-{2602,2606}`) by size via `--so3lr_dev_checkpoint {s,m,l}` and, optionally, generation via `--so3lr_dev_generation {2602,2606}` (default `2606`; requires `so3lr_dev` to be installed):
 
@@ -669,6 +706,10 @@ This writes `hyperparameters.json` and `params.pkl` into the two given directori
 
 | Flag | Default | Description |
 |------|---------|-------------|
+| `--save_model_path` | – | `jax2torch`: pickled torch model to write |
+| `--save_state_dict_path`, `--save_settings_path` | – | `jax2torch`: state dict (`.pt`) and its `ARCHITECTURE` settings (`<stem>_settings.yaml`). `torch2jax`: `--save_settings_path` is the directory for `hyperparameters.json` |
+| `--dtype` | `float32` | Precision of the converted weights (see *Precision* above) |
+| `--device` | `cpu` | `jax2torch` only: device of the torch model |
 | `--check_parity` / `--no-check_parity` | `True` | After conversion, verify the two model representations agree on a real structure's energy/forces. |
 | `--parity_structure` | bundled `aqm_small.xyz` | ASE-readable structure file to check parity on. |
 | `--parity_atol` | `1e-5` | Absolute tolerance for the parity check. |
@@ -751,6 +792,7 @@ These settings define the SO3LR neural network architecture.
 | `qk_norm` | `bool` | `False` | RMS-normalise queries and keys (no parameters) before the attention product (SO3LR-tauri). |
 | `use_residual_scalars` | `bool` | `False` | Before every layer, mix the initial embedding into the invariant features with learnable per-layer scalars (init 1.0 for the features, 0.1 for the embedding) (SO3LR-tauri). |
 | `compute_avg_num_neighbors` | `bool` | `True` | Compute the average number of neighbors from the training data (used for `avg_num_neighbors` normalization). |
+| `avg_num_neighbors` | `float` | `None` | Average number of neighbours for `avg_num_neighbors` normalization. Needed when warm-starting from `pretrained_weights`: copy it from the checkpoint's `*_settings.yaml` (the state dict does not contain it); a warning is logged when it is missing. |
 
 #### Embeddings and Energy Output
 
@@ -856,7 +898,7 @@ ARCHITECTURE:
 | `convert_to_multihead` | `bool` | `False` | Convert the single energy output head to multiple independent heads for ensemble predictions. |
 | `num_output_heads` | `int` | `None` | Number of output heads. Required when `convert_to_multihead: true`. |
 | `convert_theory_level` | `int` | `None` | Theory level to keep of a multi-theory-level pretrained model (e.g. the bundled `tauri-*` models, 16 levels); the others are dropped, so the data needs no `theory_level`. With `convert_to_multihead`, unset means level `5` (so3lr_dev's level). Without it, setting `convert_theory_level` fine-tunes that one level as a plain single-level model; unset keeps all levels, and every structure needs `atoms.info["theory_level"]`. |
-| `use_multihead` | `bool` | `False` | Enable head selection during multi-head training (each sample is assigned to a specific head). |
+| `use_multihead` | `bool` | `False` | Enable head selection during multi-head training: each structure trains only its own head (from `TRAINING.heads`). Required with `TRAINING.heads`; without `heads`, all heads train on the same data (an ensemble). |
 
 
 ### Training Procedure (`TRAINING`)
@@ -940,7 +982,7 @@ TRAINING:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `scheduler` | `str` | `"exponential_decay"` | Learning rate scheduler. Options: `exponential_decay`, `reduce_on_plateau`, `cosine_annealing`, `warmup_cosine`. |
-| `lr_scheduler_gamma` | `float` | `0.9993` | Multiplicative decay factor applied every epoch (for `exponential_decay`). An effective learning rate after *N* epochs is `lr * gamma^N`. |
+| `lr_scheduler_gamma` | `float` | `0.85` | Multiplicative decay factor applied every epoch (for `exponential_decay`). An effective learning rate after *N* epochs is `lr * gamma^N`. |
 | `scheduler_patience` | `int` | `5` | Number of epochs with no improvement before reducing the learning rate (for `reduce_on_plateau`). |
 | `lr_factor` | `float` | `0.85` | Factor by which the learning rate is reduced when the plateau is reached (for `reduce_on_plateau`). |
 | `scheduler_args` | `dict` | `{}` | Additional keyword arguments passed to the scheduler (e.g. `T_max`, `eta_min` for `cosine_annealing`). |
@@ -963,6 +1005,7 @@ The loss function is automatically determined based on which weights are non-zer
 | `dipole_weight` | `float` | `0.0` | Weight of the dipole loss term. Set > 0 to train dipole predictions (requires dipole labels in training data). |
 | `hirshfeld_weight` | `float` | `0.0` | Weight of the Hirshfeld (polarizability, a0) ratios loss term. Also accepted as `a0_ratios_weight`. |
 | `c6_ratios_weight` | `float` | `0.0` | Weight of the per-atom C6 ratios loss term. Requires `ARCHITECTURE.c6_ratios_bool: true` (SO3LR-tauri). |
+| `charges_weight` | `float` | `0.0` | Weight of the per-atom partial-charges loss term (labels under the `charges` key, default `REF_charges`). |
 | `long_range_anchor_weights` | `dict` | `None` | Long-range anchoring for fine-tuning (as in so3lr 0.2.0): a frozen copy of the pretrained model predicts the partial charges, a0 ratios, C6 ratios and/or dipole of every training and validation batch, and the fine-tuned model is pulled towards them with these weights. Keys: `partial_charges` (or `charges`), `a0_ratios` (or `hirshfeld_ratios`), `c6_ratios`, `dipole_vec` (or `dipole`). Keeps the long-range behaviour when the data has only energies and forces. Needs `pretrained_model` or `pretrained_weights` and `loss_type: auto`/`properties`. If the data also has labels for an anchored quantity, a warning says so and both terms are trained. Validation logs the deviation from the pretrained model (`RMSE_anchor_<quantity>`). Costs one extra forward pass per batch (about 10–15 % per epoch on CPU for an SO3LR-sized model). `c6_ratios` needs a model with a C6 head (the tauri models). Runnable examples: [`finetune_anchoring.yaml`](examples/training/anchoring/finetune_anchoring.yaml) (v1: charges, a0) and [`finetune_anchoring_tauri.yaml`](examples/training/anchoring/finetune_anchoring_tauri.yaml) (tauri: charges, a0, C6). |
 | `loss_type` | `str` | `"auto"` | `auto`/`properties`: one weighted term per non-zero weight (`WeightedPropertiesLoss`). Legacy explicit options: `energy_forces`, `energy_forces_dipole`, `energy_forces_hirshfeld`, `energy_forces_dipole_hirshfeld`, `energy_forces_charges`, `energy_forces_charges_hirshfeld`. |
 
@@ -1024,7 +1067,7 @@ The JAX trainer's per-target loss `scales` and per-element `atom_loss_weights` a
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `pretrained_model` | `str` | `None` | Path to a complete pre-trained model (`.model` file). The full model object is loaded, including architecture and weights. Cannot be combined with `pretrained_weights`. |
+| `pretrained_model` | `str` | `None` | Path to a complete pre-trained model: a pickled `.model`, or a `.pt`/`.pth` state dict with its `<stem>_settings.yaml`. The full model is loaded, including architecture and weights. Cannot be combined with `pretrained_weights`. |
 | `pretrained_weights` | `str` | `None` | Path to pre-trained weights (state dict). Weights are loaded into the model defined by the `ARCHITECTURE` section. Multi-head weights load as a multi-head model with their head count (to continue training, no `convert_to_multihead` needed). An energy head that does not match `ARCHITECTURE` is an error. Cannot be combined with `pretrained_model`. |
 | `ft_update_avg_num_neighbors` | `bool` | `False` | Recompute the average number of neighbors from the new training data instead of keeping the value from the pre-trained model. |
 | `force_use_average_shifts` | `bool` | `False` | Use E0 shifts computed from the new training data instead of the pre-trained model's shifts. |
@@ -1094,15 +1137,15 @@ This samples 3500 structures from `pretrain_A.xyz` and 1500 from `pretrain_B.h5`
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `name_exp` | `str` | *required* | Experiment name. Used for checkpoint filenames, log files, and the final saved model. |
-| `checkpoints_dir` | `str` | *required* | Directory where training checkpoints are saved. |
+| `checkpoints_dir` | `str` | `"./checkpoints"` | Directory where training checkpoints are saved. |
 | `model_dir` | `str` | `"./model"` | Directory for the final trained model, saved as `<model_dir>/<name_exp>.model` (pickled model), `<name_exp>.pth` (state dict) and `<name_exp>_settings.yaml` (its `ARCHITECTURE`, describing the final model). Created if missing. |
-| `log_dir` | `str` | *required* | Directory for training and validation log files. |
+| `log_dir` | `str` | `"./logs"` | Directory for training and validation log files. |
 | `default_dtype` | `str` | `"float64"` | Default floating-point precision. Options: `float32`, `float64`, `float16`, `bfloat16`. Training typically uses `float64` for numerical stability. |
-| `seed` | `int` | `42` | Random seed for reproducibility (weight initialization, data shuffling). |
+| `seed` | `int` | `100` | Random seed for reproducibility (weight initialization, data shuffling). |
 | `compute_stress` | `bool` | `False` | Compute stress tensors during training. Required when training with stress/virial labels. |
 
 
-**Model files.** Every tool that takes a model (`torchkrates-eval`, `-metric`, `-md-nvalchemi`, `-create-lammps-model`, `-convert-heads`, the ASE calculators, `pretrained_model`/`pretrained_weights`) accepts the pickled `<name>.model` or the pair `<name>.pth` + `<name>_settings.yaml`, single- or multi-head. The pair needs no pickled Python classes, so it keeps loading across code changes. To rebuild a model in Python: `from so3krates_torch.calculator.so3 import load_so3lr_model; model = load_so3lr_model("model/my_model.pth")`.
+**Model files.** Every tool that takes a model (`torchkrates-eval`, `-metric`, `-md-nvalchemi`, `-create-lammps-model`, `-convert-heads`, `TorchkratesCalculator`/`MultiHeadSO3LRCalculator` (see [Your own models](#your-own-models--torchkratescalculator--multiheadso3lrcalculator)), `pretrained_model`/`pretrained_weights`) accepts the pickled `<name>.model` or the pair `<name>.pth` + `<name>_settings.yaml`, single- or multi-head. The pair needs no pickled Python classes, so it keeps loading across code changes. To rebuild a model in Python: `from so3krates_torch.calculator.so3 import load_so3lr_model; model = load_so3lr_model("model/my_model.pth")`.
 
 ### Runtime and Logging (`MISC`)
 

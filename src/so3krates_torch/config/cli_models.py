@@ -33,7 +33,6 @@ class EvalArgs(BaseModel):
     hirshfeld_key: str = "REF_hirsh_ratios"
     c6_key: str = "REF_c6_ratios"
     head_key: str = "head"
-    head: str = "head"
     dtype: Literal["float32", "float64"] = "float32"
     return_att: bool = False
     return_inv_descriptors: bool = False
