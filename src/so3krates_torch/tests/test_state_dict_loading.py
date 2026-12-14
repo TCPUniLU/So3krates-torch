@@ -232,7 +232,7 @@ def _pretrained(config, tmp_path, **arch):
 
 
 @pytest.mark.parametrize(
-    "variant", ["plain", "multihead", "one_theory_level", "lora"]
+    "variant", ["plain", "multihead", "one_theory_level", "lora", "lora+mlp"]
 )
 def test_training_writes_settings_that_rebuild_the_model(
     variant, tmp_path, monkeypatch, make_batch
@@ -252,9 +252,12 @@ def test_training_writes_settings_that_rebuild_the_model(
         )
         arch["convert_theory_level"] = 1
         training["finetune_choice"] = "naive"
-    elif variant == "lora":
+    elif variant in ("lora", "lora+mlp"):
+        # lora+mlp also turns the attention into LoRA layers, which must be
+        # fused before saving, or the .pth keeps adapter keys the settings
+        # (a plain SO3LR) do not describe.
         training["pretrained_model"] = _pretrained(config, tmp_path)
-        training["finetune_choice"] = "lora"
+        training["finetune_choice"] = variant
     monkeypatch.chdir(tmp_path)
 
     run_training(config)
@@ -420,6 +423,31 @@ def test_pickled_model_with_pt_suffix_still_loads(multihead, tmp_path, suffix):
 
     path = tmp_path / f"pickled{suffix}"
     torch.save(multihead, path)  # no <stem>_settings.yaml
+
+    assert type(load_so3lr_model(str(path))) is MultiHeadSO3LR
+    calc = TorchkratesCalculator(
+        model_paths=str(path), default_dtype="float64"
+    )
+    assert type(calc.models[0]) is MultiHeadSO3LR
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_pickled_model_next_to_settings_still_loads(
+    multihead, tmp_path, wrapped
+):
+    """A pickled model saved as .pt (bare or as a training checkpoint
+    {"model": <module>}) loads as saved even when a <stem>_settings.yaml
+    sits next to it, e.g. one kept from an earlier conversion."""
+    from so3krates_torch.calculator.so3 import (
+        TorchkratesCalculator,
+        model_settings,
+    )
+
+    path = tmp_path / "pickled.pt"
+    torch.save({"model": multihead} if wrapped else multihead, path)
+    (tmp_path / "pickled_settings.yaml").write_text(
+        yaml.safe_dump({"ARCHITECTURE": model_settings(multihead)})
+    )
 
     assert type(load_so3lr_model(str(path))) is MultiHeadSO3LR
     calc = TorchkratesCalculator(

@@ -315,9 +315,12 @@ def run_training(config: dict) -> None:
         )
         model.select_heads = False
 
+    # lora+mlp turns the attention into LoRA layers too (setup_finetuning,
+    # convert_to_lora); fusing is a no-op for a model without them.
     if config["TRAINING"].get("finetune_choice", None) in [
         "dora",
         "lora",
+        "lora+mlp",
         "vera",
     ]:
         logging.info("Fusing LoRA weights into base model for saving...")

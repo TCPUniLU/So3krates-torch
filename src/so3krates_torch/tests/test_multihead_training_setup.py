@@ -233,6 +233,46 @@ def test_multihead_weights_head_count_mismatch_raises(config, tmp_path):
         _setup_model_for_training(cfg, "cpu")
 
 
+def test_multihead_weights_head_count_mismatch_raises_without_flag(
+    config, tmp_path
+):
+    """num_output_heads is checked against the weights even without
+    convert_to_multihead, instead of being replaced silently."""
+    _, path = _saved_weights(
+        _with(
+            config,
+            ARCHITECTURE=dict(convert_to_multihead=True, num_output_heads=3),
+        ),
+        tmp_path,
+    )
+    cfg = _with(
+        config,
+        ARCHITECTURE=dict(num_output_heads=2),
+        TRAINING=dict(pretrained_weights=path, finetune_choice="naive"),
+    )
+    with pytest.raises(ValueError, match="num_output_heads is 2"):
+        _setup_model_for_training(cfg, "cpu")
+
+
+def test_multihead_weights_with_convert_theory_level_raises(config, tmp_path):
+    """A multi-head model has no theory levels, so convert_theory_level
+    would be dropped silently."""
+    _, path = _saved_weights(
+        _with(
+            config,
+            ARCHITECTURE=dict(convert_to_multihead=True, num_output_heads=3),
+        ),
+        tmp_path,
+    )
+    cfg = _with(
+        config,
+        ARCHITECTURE=dict(convert_theory_level=1),
+        TRAINING=dict(pretrained_weights=path, finetune_choice="naive"),
+    )
+    with pytest.raises(ValueError, match="convert_theory_level"):
+        _setup_model_for_training(cfg, "cpu")
+
+
 def test_energy_head_mismatch_raises(config, tmp_path):
     """A mismatched energy head must not load loosely into a random head."""
     _, path = _saved_weights(

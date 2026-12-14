@@ -173,11 +173,6 @@ def model_settings(model: torch.nn.Module) -> dict:
     return settings
 
 
-def _settings_sibling(path: Union[str, Path]) -> Path:
-    path = Path(path)
-    return path.with_name(path.stem + "_settings.yaml")
-
-
 def _plain(value):
     """YAML-safe Python value (numpy / 0-d torch scalars, tuples)."""
     if isinstance(value, (np.generic, torch.Tensor)) and np.ndim(value) == 0:
@@ -214,15 +209,23 @@ def load_so3lr_model(
         return load_pretrained_so3lr(
             path, device=device, **architecture_overrides
         )
-    if is_state_dict_checkpoint(path) and not _settings_sibling(path).exists():
-        # A pickled model saved as .pt/.pth (common torch.save naming).
+    if is_state_dict_checkpoint(path):
+        # A .pt/.pth is either a pickled model (common torch.save naming,
+        # bare or as a training checkpoint {"model": <module>}) or a state
+        # dict.  A pickled model loads as saved even when a settings file
+        # sits next to it; only a state dict needs the settings.
         loaded = torch.load(path, map_location=device, weights_only=False)
         if isinstance(loaded, dict) and isinstance(
             loaded.get("model"), torch.nn.Module
         ):
             loaded = loaded["model"]
         if not isinstance(loaded, torch.nn.Module):
-            settings_path_for_checkpoint(path)  # raises: settings missing
+            return _build_so3lr_from_settings_and_state_dict(
+                settings_path_for_checkpoint(path),  # raises if missing
+                path,
+                device=device,
+                **architecture_overrides,
+            )
         if architecture_overrides:
             raise ValueError(
                 f"{sorted(architecture_overrides)} change the model "
@@ -231,13 +234,6 @@ def load_so3lr_model(
                 f"{path!r} is used as saved."
             )
         return loaded
-    if is_state_dict_checkpoint(path):
-        return _build_so3lr_from_settings_and_state_dict(
-            settings_path_for_checkpoint(path),
-            path,
-            device=device,
-            **architecture_overrides,
-        )
     if architecture_overrides:
         raise ValueError(
             f"{sorted(architecture_overrides)} change the model "

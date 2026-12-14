@@ -45,7 +45,12 @@
   `convert_to_multihead`) loaded them into a single-head model, leaving
   the energy head random with only a "missing/unexpected keys" warning.
   They now load as a multi-head model, and an energy head that does not
-  match `ARCHITECTURE` is an error.
+  match `ARCHITECTURE` is an error. So is an `ARCHITECTURE.num_output_heads`
+  that differs from the weights, and `convert_theory_level` with
+  multi-head weights (a multi-head model has no theory levels).
+- **`finetune_choice: lora+mlp` saved the model with unmerged LoRA
+  layers.** It is now merged before saving, like `lora`, `dora` and
+  `vera`, so the saved `.model` and `.pth` + settings are plain models.
 
 - **Training a `convert_to_multihead` model crashed at the first
   validation** when batches differed in atom count. Validation metrics of

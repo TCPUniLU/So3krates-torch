@@ -359,14 +359,19 @@ def _setup_model_for_training(
                 # Multi-head weights (e.g. to continue training): build a
                 # multi-head model with their head count.
                 configured = config["ARCHITECTURE"].get("num_output_heads")
-                if (
-                    config["ARCHITECTURE"].get("convert_to_multihead", False)
-                    and configured is not None
-                    and configured != heads
-                ):
+                if configured is not None and configured != heads:
                     raise ValueError(
                         f"pretrained_weights have {heads} energy heads, but "
                         f"ARCHITECTURE.num_output_heads is {configured}."
+                    )
+                if (
+                    config["ARCHITECTURE"].get("convert_theory_level")
+                    is not None
+                ):
+                    raise ValueError(
+                        f"pretrained_weights are a multi-head model "
+                        f"({heads} energy heads), which has no theory "
+                        "levels; remove ARCHITECTURE.convert_theory_level."
                     )
                 logging.info(
                     f"Multi-head weights ({heads} heads): continuing as a "
