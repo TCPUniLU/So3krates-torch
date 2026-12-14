@@ -99,7 +99,7 @@ def create_model(config: dict, device: torch.device) -> SO3LR:
         "energy_activation_fn": arch_config.get(
             "energy_activation_fn", "silu"
         ),
-        "seed": config["GENERAL"].get("seed", 42),
+        "seed": config["GENERAL"].get("seed", 100),
         "device": device,
         "dtype": config["GENERAL"].get("default_dtype", "float32"),
         "layers_behave_like_identity_fn_at_init": arch_config.get(
@@ -612,7 +612,7 @@ def handle_finetuning(
             "convert_to_multihead", False
         ),
         architecture_settings=config["ARCHITECTURE"],
-        seed=config["GENERAL"].get("seed", 42),
+        seed=config["GENERAL"].get("seed", 100),
         log=True,
     )
 
@@ -675,7 +675,7 @@ def prepare_model_for_training(
         model = to_multihead_model(
             model,
             arch["num_output_heads"],
-            seed=config["GENERAL"].get("seed", 42),
+            seed=config["GENERAL"].get("seed", 100),
             theory_level=arch.get("convert_theory_level"),
         )
 

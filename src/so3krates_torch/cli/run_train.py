@@ -130,7 +130,7 @@ def run_training(config: dict) -> None:
     dtype_str = config["GENERAL"].get("default_dtype", "float32")
     torch.set_default_dtype(DTYPE_MAP[dtype_str])
 
-    seed = config["GENERAL"].get("seed", 42)
+    seed = config["GENERAL"].get("seed", 100)
     seed_everything(
         seed,
         deterministic=config["MISC"].get("deterministic_seed", False),

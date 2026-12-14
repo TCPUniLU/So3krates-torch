@@ -535,7 +535,7 @@ def setup_optimizer_and_scheduler(
     if scheduler_name == "exponential_decay":
         gamma = train_config.get(
             "lr_scheduler_gamma",
-            scheduler_args.get("gamma", 0.9993),
+            scheduler_args.get("gamma", 0.85),
         )
         lr_scheduler = torch.optim.lr_scheduler.ExponentialLR(
             optimizer,

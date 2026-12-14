@@ -47,8 +47,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         required=True,
-        help="Pickled model file (torch.save(model)) or a bundled model "
-        f"name: {', '.join(sorted(_PRETRAINED_SO3LR_MODELS))}.",
+        help="Model file (pickled, or a .pt/.pth state dict with its "
+        "<stem>_settings.yaml) or a bundled model name: "
+        f"{', '.join(sorted(_PRETRAINED_SO3LR_MODELS))}.",
     )
     parser.add_argument(
         "--output", required=True, help="Output .model file path."

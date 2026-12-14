@@ -46,6 +46,15 @@
   parameters** with torch-pme 0.6, whose tuner changed its error model
   (e.g. `pme_mesh_spacing` 1.89 Å instead of 1.53 Å for NaCl cells at
   `--accuracy 1e-3`). Models are unaffected; only new tuning runs differ.
+- **`torchkrates-eval --head` removed**: it was parsed but never used
+  (`--head_key` selects the head per structure). `--ensemble_size` is
+  deprecated and ignored; every model in a `--model_path` folder is used.
+- **README brought up to date**: corrected defaults (`GENERAL.seed` 100,
+  `lr_scheduler_gamma` 0.85, `checkpoints_dir`/`log_dir` not required);
+  documented missing flags and options, the `[jax]` extra, and using your
+  own model files in ASE (`TorchkratesCalculator`,
+  `MultiHeadSO3LRCalculator`). The code's `seed` fallbacks now match the
+  config default (100).
 
 ### Fixed
 

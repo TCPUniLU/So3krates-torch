@@ -247,7 +247,13 @@ def main():
     argparser.add_argument("--model_path", type=str, required=True)
     argparser.add_argument("--data_path", type=str, required=True)
     argparser.add_argument("--output_file", type=str, default="results.h5")
-    argparser.add_argument("--ensemble_size", type=int, default=1)
+    argparser.add_argument(
+        "--ensemble_size",
+        type=int,
+        default=1,
+        help="Deprecated, ignored: every model in a --model_path "
+        "directory is used.",
+    )
     argparser.add_argument("--device", type=str, default="cuda")
     argparser.add_argument("--batch_size", type=int, default=5)
     argparser.add_argument("--model_type", type=str, default="so3lr")
@@ -338,7 +344,6 @@ def main():
     argparser.add_argument(
         "--head_key", type=str, help="Head key", default="head"
     )
-    argparser.add_argument("--head", type=str, help="Head key", default="head")
     argparser.add_argument("--dtype", type=str, default="float32")
     argparser.add_argument("--return_att", action="store_true")
     argparser.add_argument(

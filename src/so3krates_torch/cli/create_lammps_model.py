@@ -33,8 +33,9 @@ def parse_args():
     parser.add_argument(
         "model_path",
         type=str,
-        help="Pickled model file (.model, e.g. from torchkrates-train) or "
-        "a bundled model name (v1, tauri-s-2606, ...)",
+        help="Model file: pickled (.model, e.g. from torchkrates-train) "
+        "or a .pt/.pth state dict with its <stem>_settings.yaml; or a "
+        "bundled model name (v1, tauri-s-2606, ...)",
     )
     parser.add_argument(
         "--elements",
