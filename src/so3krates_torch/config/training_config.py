@@ -388,6 +388,22 @@ class TrainConfig(BaseModel):
     MISC: MiscConfig = MiscConfig()
 
     @model_validator(mode="after")
+    def validate_per_head_data(self):
+        # Without head selection every head is trained on every head's
+        # data (the losses broadcast over the head axis, no error).
+        if (
+            self.TRAINING.heads is not None
+            and not self.ARCHITECTURE.use_multihead
+        ):
+            raise ValueError(
+                "TRAINING.heads gives data per head, which needs "
+                "ARCHITECTURE.use_multihead: true (otherwise every head is "
+                "trained on all heads' data). For an ensemble trained on "
+                "the same data, use path_to_train_data instead of heads."
+            )
+        return self
+
+    @model_validator(mode="after")
     def validate_c6_ratios_loss(self):
         # With pretrained_model the architecture is the pickled model's;
         # WeightedPropertiesLoss raises if that model has no C6 head.

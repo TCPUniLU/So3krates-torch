@@ -6,8 +6,9 @@
     ``<stem>_settings.yaml`` (e.g. produced by ``torchkrates-jax2torch
     --save_state_dict_path my_checkpoint.pt``, which also writes
     ``my_checkpoint_settings.yaml``).
-  - a single pickled ``.model`` file, or a directory of them (original
-    behavior, produced by ``torchkrates-train``).
+  - a single pickled model (``.model``, or ``.pt``/``.pth``).
+  - a directory of the above (an ensemble); a ``<stem>.model`` next to
+    ``<stem>.pth`` (as ``torchkrates-train`` writes them) is one model.
 
 Example invocations::
 
@@ -20,7 +21,7 @@ Example invocations::
         --data_path my_data.xyz --device cpu --dtype float32 \\
         --output_file results_my_checkpoint.h5
 
-``torchkrates-metric --models ...`` accepts the same two new forms.
+``torchkrates-metric --models ...`` accepts the same forms.
 """
 
 import argparse
@@ -35,9 +36,13 @@ from so3krates_torch.tools.eval import (
     cli_theory_level,
     ensemble_prediction,
     evaluate_model,
-    select_inference_theory_level,
+    select_ensemble_theory_level,
 )
-from so3krates_torch.tools.utils import save_results_hdf5, save_results_xyz
+from so3krates_torch.tools.utils import (
+    ensemble_from_folder,
+    save_results_hdf5,
+    save_results_xyz,
+)
 from so3krates_torch.tools.load_descriptors import (
     save_descriptors_hdf5,
     save_mean_descriptors_npz,
@@ -46,9 +51,7 @@ from ase.io import read
 import torch
 from so3krates_torch.calculator.so3 import (
     _PRETRAINED_SO3LR_MODELS,
-    is_state_dict_checkpoint,
     load_pretrained_so3lr,
-    load_so3lr_model,
 )
 from so3krates_torch.data.utils import KeySpecification
 from pathlib import Path
@@ -131,25 +134,14 @@ def run_evaluation(
             r_max_lr = BUNDLED_R_MAX_LR
         if dispersion_energy_cutoff_lr_damping is None:
             dispersion_energy_cutoff_lr_damping = BUNDLED_LR_DAMPING
-    elif is_state_dict_checkpoint(model_path):
-        # <stem>.pt/.pth + <stem>_settings.yaml, single- or multi-head
-        model = load_so3lr_model(model_path, device=device).to(torch_dtype)
-        model.return_mean = False
-        models = [model]
     else:
-        # check if path ends with .model or is dir
-        if model_path.endswith(".model"):
-            model_paths = [model_path]
-        else:
-            model_paths = list(Path(model_path).glob("*.model"))
-
-        models = []
-        for mp in model_paths:
-            model = torch.load(mp, map_location=device, weights_only=False).to(
-                torch_dtype
-            )
+        # A model file (pickled, or .pt/.pth + settings) or a folder of
+        # them, as torchkrates-metric.
+        models = list(
+            ensemble_from_folder(model_path, device, torch_dtype).values()
+        )
+        for model in models:
             model.return_mean = False
-            models.append(model)
     logging.info("Loaded %d model(s) from %s", len(models), model_path)
 
     data_suffix = Path(data_path).suffix.lower()
@@ -165,7 +157,7 @@ def run_evaluation(
         )
     logging.info("Loaded %d structures from %s", len(data), data_path)
     theory_level = cli_theory_level(models, theory_level, data)
-    models = [select_inference_theory_level(m, theory_level) for m in models]
+    models = select_ensemble_theory_level(models, theory_level)
     keyspec = KeySpecification(
         info_keys={
             "energy": energy_key,

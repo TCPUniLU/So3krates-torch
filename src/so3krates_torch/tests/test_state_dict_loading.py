@@ -468,3 +468,48 @@ def test_pretrained_model_accepts_a_pair(mh_files):
 
     model = load_pretrained_model_direct(mh_files[0], "cpu")
     assert type(model) is MultiHeadSO3LR
+
+
+def test_state_dict_file_is_read_once(
+    so3lr_model_config, tmp_path, monkeypatch
+):
+    """load_so3lr_model reads a .pth state dict from disk once."""
+    from so3krates_torch.calculator import so3
+
+    model = SO3LR(**so3lr_model_config)
+    path = tmp_path / "m.pth"
+    torch.save(model.state_dict(), path)
+    with open(tmp_path / "m_settings.yaml", "w") as f:
+        yaml.safe_dump(
+            {"ARCHITECTURE": {**so3lr_model_config, "dtype": "float64"}}, f
+        )
+    calls = []
+    real_load = torch.load
+
+    def counting_load(*args, **kwargs):
+        calls.append(args[0])
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(so3.torch, "load", counting_load)
+    so3.load_so3lr_model(str(path))
+    assert len(calls) == 1
+
+
+def test_calculator_warns_about_huge_stored_long_range_cutoff(
+    so3lr_model_config,
+):
+    """A model storing a gas-phase cutoff (tauri: 1000 A) is used with it
+    when r_max_lr is not given: warn, as it is very slow for periodic
+    systems."""
+    import warnings
+
+    from so3krates_torch.calculator.so3 import TorchkratesCalculator
+
+    huge = SO3LR(**{**so3lr_model_config, "r_max_lr": 1000.0})
+    with pytest.warns(UserWarning, match="r_max_lr"):
+        calc = TorchkratesCalculator(models=huge)
+    assert calc.r_max_lr == 1000.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        TorchkratesCalculator(models=SO3LR(**so3lr_model_config))
+        TorchkratesCalculator(models=huge, r_max_lr=12.0)

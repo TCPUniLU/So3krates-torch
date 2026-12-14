@@ -394,3 +394,29 @@ def test_validation_robust_defaults():
     cfg = _training()
     assert cfg.use_robust_loss_validation is None
     assert cfg.robust_loss_alpha_validation is None
+
+
+def test_per_head_data_requires_use_multihead():
+    """Per-head data (TRAINING.heads) is only routed to its head with
+    ARCHITECTURE.use_multihead: without it every head would silently
+    train on every head's data."""
+    raw = _example_raw()
+    raw["TRAINING"]["heads"] = {
+        "head_0": {"path_to_train_data": "a.xyz"},
+        "head_1": {"path_to_train_data": "b.xyz"},
+    }
+    raw["ARCHITECTURE"]["convert_to_multihead"] = True
+    raw["ARCHITECTURE"]["num_output_heads"] = 2
+    with pytest.raises(ValidationError, match="use_multihead"):
+        TrainConfig.model_validate(raw)
+    raw["ARCHITECTURE"]["use_multihead"] = True
+    TrainConfig.model_validate(raw)
+
+
+def test_multihead_ensemble_without_per_head_data_is_valid():
+    """A multi-head ensemble (all heads on the same data) needs no
+    use_multihead."""
+    raw = _example_raw()
+    raw["ARCHITECTURE"]["convert_to_multihead"] = True
+    raw["ARCHITECTURE"]["num_output_heads"] = 2
+    TrainConfig.model_validate(raw)

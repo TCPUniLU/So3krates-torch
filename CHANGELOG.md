@@ -101,11 +101,24 @@
   `torchkrates-metric` and `TorchkratesCalculator` /
   `MultiHeadSO3LRCalculator` built no long-range graph and crashed
   (`KeyError: 'edge_index_lr'`). They now use the model's own `r_max_lr`,
-  as `torchkrates-eval` does.
+  as `torchkrates-eval` does, with a warning when it is above 100 Å (the
+  tauri models store 1000 Å, which is very slow for periodic systems).
 - **`torchkrates-metric --models`** rejected a single `.model` file (the
   README's own example) and loaded every file in a folder, including the
-  `<name>.pth` state dict that training writes next to the model; it now
-  loads a `.model` file or the `*.model` files of a folder.
+  `<name>.pth` state dict that training writes next to the model. It now
+  loads a model file or every model in a folder: `*.model`, and `*.pt` /
+  `*.pth` (pickled, or state dict + settings); a `<name>.model` next to
+  `<name>.pth` counts once. `torchkrates-eval --model_path` loads folders
+  the same way (it ignored `.pt`/`.pth` files in them).
+- **Ensembles mixing a multi-theory-level and a single-level model**
+  crashed in `torchkrates-eval` / `torchkrates-metric` ("the model has a
+  single theory level"); the theory level now applies to the multi-level
+  models only.
+- **`TRAINING.heads` without `ARCHITECTURE.use_multihead`** trained every
+  head on every head's data without an error; the config is now rejected.
+  (A multi-head ensemble on one dataset, via `path_to_train_data`, needs
+  no `use_multihead`.)
+- **Loading a `.pt`/`.pth` state dict read the file twice.**
 - **`torchkrates-train --dry-run` always crashed** ("element 0 of tensors
   does not require grad"): its forward pass ran without gradients, which
   the forces need. It now also prepares the model exactly as training does
