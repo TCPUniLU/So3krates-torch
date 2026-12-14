@@ -8,7 +8,7 @@ Implementation of the So3krates + SO3LR model in pytorch.
 
 1. activate your environment
 2. `pip install so3krates-torch`
-3. (Optional) PME electrostatics/dispersion support: `pip install "so3krates-torch[pme]"` (installs `torch-pme>=0.5`)
+3. (Optional) PME electrostatics/dispersion support: `pip install "so3krates-torch[pme]"` (installs `torch-pme>=0.6`)
 4. (Optional) GPU-native MD with NVAlchemi: `pip install "so3krates-torch[nvalchemi]"` (Python ≥ 3.11)
 
 **From source (development):**
@@ -18,7 +18,7 @@ Implementation of the So3krates + SO3LR model in pytorch.
 3. move to the clone repository
 4. `pip install -r requirements.txt`
 5. `pip install .`
-6. (Optional) PME electrostatics/dispersion support: `pip install ".[pme]"` (installs `torch-pme>=0.5`)
+6. (Optional) PME electrostatics/dispersion support: `pip install ".[pme]"` (installs `torch-pme>=0.6`)
 7. (Optional) GPU-native MD with NVAlchemi: `pip install ".[nvalchemi]"` (Python ≥ 3.11)
 
 Upgrading from 0.2.x? See the breaking changes in [CHANGELOG.md](CHANGELOG.md).
@@ -582,7 +582,7 @@ torchkrates-metric \
 
 ### `torchkrates-tune-pme` — PME Parameter Tuning
 
-Find optimal PME parameters (`pme_smearing`, `pme_mesh_spacing`) for a given dataset and SR cutoff. Runs `torchpme.tuning.tune_pme()` on a representative sample of training structures and reports the median values. With `--tune_dispersion`, also scans for optimal PME dispersion parameters (`pme_dispersion_smearing`, `pme_dispersion_mesh_spacing`) by comparing coarser candidates against a tight-PME reference on the same structures. Requires `torch-pme` and `matscipy` to be installed.
+Find optimal PME parameters (`pme_smearing`, `pme_mesh_spacing`) for a given dataset and SR cutoff. Runs `torchpme.tuning.tune_pme()` on a representative sample of training structures and reports the median values. With `--tune_dispersion`, also scans for optimal PME dispersion parameters (`pme_dispersion_smearing`, `pme_dispersion_mesh_spacing`) by comparing coarser candidates against a tight-PME reference on the same structures. Requires `torch-pme` and `matscipy` to be installed. The electrostatics parameters come from torch-pme's own tuner, so they depend on the torch-pme version: 0.6 changed its error model, and it can recommend a different `pme_mesh_spacing` than 0.5 for the same `--accuracy`.
 
 ```bash
 torchkrates-tune-pme \
@@ -792,7 +792,7 @@ These enable the physics-based long-range interactions that distinguish SO3LR fr
 
 For periodic systems, the direct-space Coulomb sum is conditionally convergent and a cutoff scheme introduces systematic errors that worsen with smaller boxes. PME splits the 1/r sum into a real-space part (using the SR neighbor list) and a reciprocal-space FFT part that captures the long-range tail exactly. When `use_pme: true`, `r_max_lr` is no longer required for electrostatics.
 
-**Requires `torch-pme>=0.5` to be installed.** (Versions before 0.5 silently produce wrong dispersion energies for `exponent>3` potentials — see [PME Dispersion](#pme-dispersion-particle-mesh-ewald) below — so this is not just a routine minimum-version bump.) Use `torchkrates-tune-pme` to find optimal parameter values for your dataset.
+**Requires `torch-pme>=0.6` to be installed** (the version the PME code is verified against). (Versions before 0.5 silently produce wrong dispersion energies for `exponent>3` potentials — see [PME Dispersion](#pme-dispersion-particle-mesh-ewald) below — so this is not just a routine minimum-version bump.) Use `torchkrates-tune-pme` to find optimal parameter values for your dataset.
 
 **Limitations:**
 - PME requires **periodic boundary conditions** (`pbc=True` on all axes). Calling a PME model on a non-periodic system raises a `ValueError`.
@@ -822,7 +822,7 @@ ARCHITECTURE:
 
 `DispersionInteraction`'s direct-space C6 sum is truncated at a cutoff with a smooth switching function; for periodic systems this truncation is a source of systematic error, the same kind of issue (though smaller in magnitude, since the C6 term decays as 1/r⁶) that PME electrostatics addresses for the 1/r Coulomb sum. `PMEDispersionInteraction` adds the missing reciprocal-space (k-space) contribution on top of the existing real-space calculation. Unlike PME electrostatics, this is **additive, not a replacement**: `DispersionInteraction`'s real-space C6 residual and its C8/C10 terms are still computed even when `use_pme_dispersion: true`, so `r_max_lr` remains required.
 
-**Requires `torch-pme>=0.5` to be installed.** (Versions before 0.5 silently produce dispersion energies wrong by O(1) eV/atom for this `exponent=6` potential — the reciprocal-space k=0 term is only supplied correctly by torch-pme's own code starting at 0.5.0.) Use `torchkrates-tune-pme --tune_dispersion` to find optimal parameter values for your dataset.
+**Requires `torch-pme>=0.6` to be installed** (the version the PME code is verified against). (Versions before 0.5 silently produce dispersion energies wrong by O(1) eV/atom for this `exponent=6` potential — the reciprocal-space k=0 term is only supplied correctly by torch-pme's own code starting at 0.5.0.) Use `torchkrates-tune-pme --tune_dispersion` to find optimal parameter values for your dataset.
 
 **Limitations:**
 - PME dispersion requires **periodic boundary conditions** (`pbc=True` on all axes). Calling it on a non-periodic system raises a `ValueError`.

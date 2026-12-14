@@ -26,6 +26,17 @@
   otherwise level 5 (logged). `torchkrates-create-lammps-model` also
   accepts the bundled model names.
 
+### Changed
+
+- **`torch-pme>=0.6`** for the `[pme]` extra and `requirements.txt` (was
+  `>=0.5`). The PME code was re-verified against torch-pme 0.6.0: energies,
+  forces and stress of PME electrostatics and PME dispersion are
+  bit-identical to 0.5.0.
+- **`torchkrates-tune-pme` can recommend different electrostatics
+  parameters** with torch-pme 0.6, whose tuner changed its error model
+  (e.g. `pme_mesh_spacing` 1.89 Å instead of 1.53 Å for NaCl cells at
+  `--accuracy 1e-3`). Models are unaffected; only new tuning runs differ.
+
 ### Fixed
 
 - **Training a `convert_to_multihead` model crashed at the first
